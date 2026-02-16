@@ -37,6 +37,13 @@ macro_rules! bench {
             structure: twitter::Twitter,
             $($args)*
         }
+
+        #[cfg(feature = "file-apache-builds")]
+        $bench! {
+            path: "data/apache_builds.json",
+            structure: apache_builds::ApacheBuilds,
+            $($args)*
+        }
     }
 }
 
@@ -145,6 +152,7 @@ macro_rules! bench_file_simd_json {
         #[cfg(feature = "parse-dom")]
         {
             use timer::Benchmark;
+
             let mut benchmark = Benchmark::new();
             let mut data = contents.clone();
             for _ in 0..num_trials {
@@ -162,14 +170,16 @@ macro_rules! bench_file_simd_json {
 
         #[cfg(feature = "stringify-dom")]
         {
+            use simd_json::prelude::Writable;
+
             let len = contents.len();
             let mut data = contents.clone();
             let dom = simd_json_parse_dom(&mut data).unwrap();
             let dur = timer::bench_with_buf(num_trials, len, |out| {
-                simd_json::Writable::write(&dom, out).unwrap()
+                dom.write(out).unwrap()
             });
             let mut serialized = Vec::new();
-            simd_json::Writable::write(&dom, &mut serialized).unwrap();
+            dom.write(&mut serialized).unwrap();
             print!("{:6} MB/s", throughput(dur, serialized.len()));
             io::stdout().flush().unwrap();
         }
@@ -225,7 +235,67 @@ macro_rules! bench_file_simdjson_rust {
         }
         #[cfg(not(feature = "parse-dom"))]
         print!("          ");
+        #[cfg(feature = "stringify-dom")]
+        {
+            use simdjson_rust::builder::StringBuilder;
+            use simdjson_rust::serde::ser::BuilderSerializer;
+            use timer::Benchmark;
+            let mut benchmark = Benchmark::new();
+            let mut parser = simdjson_rust::dom::Parser::default();
+            let elem = parser.parse(&contents).unwrap();
+            let dom = simdjson_rust::serde::value::element_to_value(&elem).unwrap();
+            let serialized = simdjson_rust::serde::ser::to_string(&dom).unwrap();
+            for _ in 0..num_trials {
+                let mut builder = StringBuilder::with_capacity(contents.len());
+                let mut timer = benchmark.start();
+                serde::Serialize::serialize(&dom, &mut BuilderSerializer::new(&mut builder))
+                    .unwrap();
+                timer.stop();
+            }
+            let dur = benchmark.min_elapsed();
+            print!("{:6} MB/s", throughput(dur, serialized.len()));
+            io::stdout().flush().unwrap();
+        }
+        #[cfg(not(feature = "stringify-dom"))]
+        print!("          ");
 
+        #[cfg(feature = "parse-struct")]
+        {
+            use timer::Benchmark;
+            let mut benchmark = Benchmark::new();
+            let mut parser = simdjson_rust::ondemand::Parser::default();
+            for _ in 0..num_trials {
+                let mut timer = benchmark.start();
+                let _parsed = parser.iterate(&contents).unwrap();
+                timer.stop();
+            }
+            let dur = benchmark.min_elapsed();
+            print!("{:6} MB/s", throughput(dur, contents.len()));
+            io::stdout().flush().unwrap();
+        }
+        #[cfg(not(feature = "parse-struct"))]
+        print!("          ");
+        #[cfg(feature = "stringify-struct")]
+        {
+            use simdjson_rust::builder::StringBuilder;
+            use simdjson_rust::serde::ser::BuilderSerializer;
+            use timer::Benchmark;
+            let mut benchmark = Benchmark::new();
+            let mut parser = simdjson_rust::dom::Parser::default();
+            let elem = parser.parse(&contents).unwrap();
+            let parsed: $structure = simdjson_rust::serde::de::from_element(&elem).unwrap();
+            let serialized = simdjson_rust::serde::ser::to_string(&parsed).unwrap();
+            for _ in 0..num_trials {
+                let mut builder = StringBuilder::with_capacity(contents.len());
+                let mut timer = benchmark.start();
+                serde::Serialize::serialize(&parsed, &mut BuilderSerializer::new(&mut builder))
+                    .unwrap();
+                timer.stop();
+            }
+            let dur = benchmark.min_elapsed();
+            print!("{:6} MB/s", throughput(dur, serialized.len()));
+            io::stdout().flush().unwrap();
+        }
         println!();
     };
 }
@@ -265,6 +335,17 @@ fn main() {
     bench! {
         name: "simdjson-rust",
         bench: bench_file_simdjson_rust,
+    }
+
+    #[cfg(feature = "lib-sonic-rs")]
+    bench! {
+        name: "sonic-rs",
+        bench: bench_file,
+        dom: sonic_rs::Value,
+        parse_dom: sonic_rs_parse_dom,
+        stringify_dom: sonic_rs::to_writer,
+        parse_struct: sonic_rs_parse_struct,
+        stringify_struct: sonic_rs::to_writer,
     }
 }
 
@@ -332,7 +413,7 @@ where
     feature = "lib-simd-json",
     any(feature = "parse-dom", feature = "stringify-dom")
 ))]
-fn simd_json_parse_dom(bytes: &mut [u8]) -> simd_json::Result<simd_json::BorrowedValue> {
+fn simd_json_parse_dom(bytes: &mut [u8]) -> simd_json::Result<simd_json::BorrowedValue<'_>> {
     simd_json::to_borrowed_value(bytes)
 }
 
@@ -345,4 +426,23 @@ where
     T: serde::Deserialize<'de>,
 {
     simd_json::serde::from_slice(bytes)
+}
+
+#[cfg(all(
+    feature = "lib-sonic-rs",
+    any(feature = "parse-dom", feature = "stringify-dom")
+))]
+fn sonic_rs_parse_dom(bytes: &[u8]) -> sonic_rs::Result<sonic_rs::Value> {
+    sonic_rs::from_slice(bytes)
+}
+
+#[cfg(all(
+    feature = "lib-sonic-rs",
+    any(feature = "parse-struct", feature = "stringify-struct")
+))]
+fn sonic_rs_parse_struct<T>(bytes: &[u8]) -> sonic_rs::Result<T>
+where
+    T: serde::de::DeserializeOwned,
+{
+    sonic_rs::from_slice(bytes)
 }

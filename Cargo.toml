@@ -11,8 +11,9 @@ jemallocator = "0.5"
 rustc-serialize = { version = "0.3", optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { version = "1.0", optional = true }
-simd-json = { version = "0.10", optional = true }
-simdjson-rust = { version = "0.3.0-alpha.2", optional = true }
+simd-json = { git = "https://github.com/jimmystewpot/simd-json.git", branch = "main", optional = true, features = ["simd-number-parsing", "swar-number-parsing", "serde_impl", "runtime-detection"] }
+simdjson-rust = { git = "https://github.com/jimmystewpot/simdjson-rust.git", branch = "master", optional = true, features = ["serde_impl"] }
+sonic-rs = { version = "0.5.6", optional = true, default-features = false, features = ["avx512"] }
 
 [features]
 default = ["performance", "all-libs", "all-files"]
@@ -20,17 +21,20 @@ all-libs = [
   "lib-serde",
   # lib-rustc-serialize",
   "lib-simd-json",
-  "lib-simdjson-rust"
+  "lib-simdjson-rust",
+  "lib-sonic-rs",
 ]
-all-files = ["file-canada", "file-citm-catalog", "file-twitter"]
+all-files = ["file-canada", "file-citm-catalog", "file-twitter", "file-apache-builds"]
 performance = ["parse-dom", "stringify-dom", "parse-struct", "stringify-struct"]
 lib-serde = ["serde", "serde_json"]
 lib-simd-json = ["serde", "simd-json"]
 lib-rustc-serialize = ["rustc-serialize"]
-lib-simdjson-rust = ["simdjson-rust"]
+lib-simdjson-rust = ["simdjson-rust", "serde"]
+lib-sonic-rs = ["sonic-rs"]
 file-canada = []
 file-citm-catalog = []
 file-twitter = []
+file-apache-builds = []
 parse-dom = []
 stringify-dom = []
 parse-struct = []
